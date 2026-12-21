@@ -1,15 +1,65 @@
-import { Db, MongoClient } from "mongodb";
+import { Db, MongoClient, type MongoClientOptions } from "mongodb";
 import env from "./env";
 
-const client = new MongoClient(env.MONGO_URI);
+// Serverless-friendly pool: small pool, idle connections released quickly,
+// and bounded connect/selection timeouts so a dead instance fails fast.
+const mongoOptions: MongoClientOptions = {
+  maxPoolSize: 10,
+  minPoolSize: 0,
+  maxIdleTimeMS: 30_000,
+  serverSelectionTimeoutMS: 10_000,
+  connectTimeoutMS: 10_000,
+};
+
+let client: MongoClient | null = null;
 let db: Db | null = null;
+let connecting: Promise<Db> | null = null;
+
+/**
+ * A failed MongoClient.connect() closes that client's topology permanently.
+ * Detect it so the next request creates a brand-new client instead of reusing
+ * a dead one (which would otherwise throw MongoTopologyClosedError forever in
+ * a warm serverless instance).
+ */
+function isClientBroken(candidate: MongoClient | null): boolean {
+  if (!candidate) return true;
+  const internal = candidate as unknown as {
+    s?: { hasBeenClosed?: boolean };
+    topology?: { isDestroyed?: () => boolean } | null;
+  };
+  if (internal.s?.hasBeenClosed) return true;
+  if (internal.topology === null) return true;
+  return Boolean(internal.topology?.isDestroyed?.());
+}
 
 export async function connectDb(): Promise<Db> {
-  if (db) return db;
-  await client.connect();
-  db = client.db();
-  await ensureIndexes(db);
-  return db;
+  if (db && !isClientBroken(client)) return db;
+  if (connecting) return connecting;
+
+  connecting = (async () => {
+    const candidate = new MongoClient(env.MONGO_URI, mongoOptions);
+    try {
+      await candidate.connect();
+      const database = candidate.db();
+      await ensureIndexes(database);
+      const previous = client;
+      client = candidate;
+      db = database;
+      if (previous) {
+        void previous.close().catch(() => undefined);
+      }
+      return database;
+    } catch (error) {
+      await candidate.close().catch(() => undefined);
+      db = null;
+      client = null;
+      throw error;
+    }
+  })().finally(() => {
+    connecting = null;
+  });
+
+  return connecting;
 }
 
 export function getDb(): Db {
