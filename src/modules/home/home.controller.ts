@@ -14,8 +14,17 @@ function publicProduct(doc: Record<string, any>) {
 }
 
 export const getHomeData = catchAsync(async (_req, res) => {
-  const [featured, trending, recent, creators, reviewsRaw, totalProducts, totalCreators] =
-    await Promise.all([
+  const [
+    featured,
+    trending,
+    recent,
+    creators,
+    reviewsRaw,
+    totalProducts,
+    totalCreators,
+    categoryRows,
+    paidOrders,
+  ] = await Promise.all([
       productsCollection()
         .find({ status: "Approved" })
         .sort({ rating: -1, totalSales: -1 })
@@ -77,21 +86,22 @@ export const getHomeData = catchAsync(async (_req, res) => {
       reviewsCollection().find({}).sort({ createdAt: -1 }).limit(4).toArray(),
       productsCollection().countDocuments({ status: "Approved" }),
       usersCollection().countDocuments({ role: "Seller" }),
+      productsCollection()
+        .aggregate([
+          { $match: { status: "Approved" } },
+          { $group: { _id: "$category", count: { $sum: 1 } } },
+        ])
+        .toArray(),
+      ordersCollection().countDocuments({ paymentStatus: "paid" }),
     ]);
 
-  const categories = await Promise.all(
-    CATEGORIES.map(async (name) => ({
-      name,
-      count: await productsCollection().countDocuments({
-        category: name,
-        status: "Approved",
-      }),
-    }))
+  const countByCategory = new Map<string, number>(
+    categoryRows.map((row) => [String(row._id), Number(row.count) || 0])
   );
-
-  const paidOrders = await ordersCollection().countDocuments({
-    paymentStatus: "paid",
-  });
+  const categories = CATEGORIES.map((name) => ({
+    name,
+    count: countByCategory.get(name) ?? 0,
+  }));
 
   sendResponse(res, {
     statusCode: 200,

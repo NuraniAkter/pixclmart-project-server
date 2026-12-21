@@ -14,6 +14,7 @@ const mongoOptions: MongoClientOptions = {
 let client: MongoClient | null = null;
 let db: Db | null = null;
 let connecting: Promise<Db> | null = null;
+let indexesFor: Db | null = null;
 
 /**
  * A failed MongoClient.connect() closes that client's topology permanently.
@@ -41,12 +42,20 @@ export async function connectDb(): Promise<Db> {
     try {
       await candidate.connect();
       const database = candidate.db();
-      await ensureIndexes(database);
       const previous = client;
       client = candidate;
       db = database;
       if (previous) {
         void previous.close().catch(() => undefined);
+      }
+      // Index creation is idempotent and only needs to happen once per
+      // instance. Never block the first request on it.
+      if (indexesFor !== database) {
+        indexesFor = database;
+        void ensureIndexes(database).catch((error) => {
+          indexesFor = null;
+          console.error("MongoDB index setup failed", error);
+        });
       }
       return database;
     } catch (error) {
