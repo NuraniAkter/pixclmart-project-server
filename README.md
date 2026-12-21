@@ -17,7 +17,11 @@ The project is split into two independent apps in one workspace:
 
 ## Live URL
 
-> 🚧 **Not deployed yet** — deployment is pending. The link will be added here once the app is live.
+| App | URL |
+| --- | --- |
+| Client (Next.js) | https://pixclmart-client.vercel.app |
+| Server API | https://pixclmart-server.vercel.app/api/v1 |
+| API health check | https://pixclmart-server.vercel.app/api/v1/health |
 
 For local development:
 
@@ -267,7 +271,9 @@ Do **not** set `UPLOAD_DIR` on Vercel — the server automatically switches to `
 
 Do **not** set `NODE_ENV` in the Vercel project either — Vercel sets it to `production` automatically, and setting it manually can make `npm install` skip devDependencies.
 
-The server is bundled by Vercel from `api/index.ts`, so `vercel.json` sets `buildCommand` to `npm run vercel-build` (a no-op) to skip the local `tsc` build on Vercel. Run `npm run type-check` / `npm run build` locally or in CI instead.
+The server is bundled by Vercel from `api/index.ts` through `@vercel/node` (`vercel.json` sets `"framework": null` and a `public/` folder exists so Vercel does not treat the repo as a static site). Keep `"types"` out of `server/tsconfig.json`: Vercel transpiles entry files with a temp tsconfig that extends it, and an explicit `"types": ["node"]` fails there with `TS2688`. Run `npm run type-check` / `npm run build` locally or in CI instead.
+
+Client functions are pinned to Node.js 24.x via `"engines": { "node": "24.x" }` in `client/package.json` — Node 26.x on Vercel failed to reach MongoDB Atlas (`MongoServerSelectionError` / `ReplicaSetNoPrimary`) from Better Auth routes.
 
 ### Client project — Environment Variables
 
@@ -286,7 +292,7 @@ The server is bundled by Vercel from `api/index.ts`, so `vercel.json` sets `buil
 ### External setup checklist
 
 - **MongoDB Atlas → Network Access:** allow `0.0.0.0/0` (Vercel functions have no fixed IP).
-- **Google Cloud Console → OAuth redirect URI:** add `https://<client-domain>/api/auth/callback/google`.
+- **Google Cloud Console → OAuth redirect URI:** add `https://pixclmart-client.vercel.app/api/auth/callback/google` (and `http://localhost:3000/api/auth/callback/google` for local dev).
 - **Stripe:** the checkout success/cancel URLs come from `CLIENT_URL` on the server, so the server must know the final client URL.
 - **Serverless limits:** Vercel Functions accept request bodies up to **4.5 MB** and only `/tmp` is writable (ephemeral). Product uploads larger than 4.5 MB will fail and uploaded files do not persist across cold starts. For persistent large file storage, connect external storage (Vercel Blob / S3 / GridFS) or host the server on a platform with a persistent disk.
 
