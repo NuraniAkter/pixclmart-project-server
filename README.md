@@ -172,7 +172,9 @@ Password for every demo account: `Password123`
     │   │                        # seller-applications, uploads, dashboard, ai
     │   ├── constants/           # categories
     │   └── routes/index.ts      # Route registry
-    ├── storage/products/        # Private uploaded product files
+    ├── api/index.ts             # Vercel serverless entry (connects MongoDB, runs Express app)
+    ├── vercel.json              # Rewrites every route to the serverless function
+    ├── storage/products/        # Private uploaded product files (local)
     └── .env.example
 ```
 
@@ -232,10 +234,66 @@ npm run dev        # http://localhost:3000
 - `npm start` — run compiled `dist/server.js`
 - `npm run type-check` — TypeScript check
 
+## Deploying to Vercel
+
+The project is deployed as **two separate Vercel projects**, one per GitHub repository:
+
+| Vercel project | GitHub repo | Framework preset | Root Directory |
+| --- | --- | --- | --- |
+| Client (Next.js) | `NuraniAkter/pixclmart-project-client` | Next.js | `./` |
+| Server (Express API) | `NuraniAkter/pixclmart-project-server` | Other | `./` |
+
+The server runs as a Vercel Serverless Function through `server/api/index.ts` (rewritten from every path by `server/vercel.json`), so the Express routes stay under `/api/v1/...`.
+
+### Deployment order
+
+1. Deploy the **server** project first and copy its URL (e.g. `https://pixclmart-server.vercel.app`).
+2. Deploy the **client** project with `NEXT_PUBLIC_API_URL=https://pixclmart-server.vercel.app/api/v1`.
+3. Update the server project's `BETTER_AUTH_URL` and `CLIENT_URL` to the client URL (e.g. `https://pixclmart-client.vercel.app`) and redeploy the server.
+
+### Server project — Environment Variables
+
+| Variable | Value |
+| --- | --- |
+| `MONGO_URI` | MongoDB Atlas URI including `/pixelmart` |
+| `BETTER_AUTH_URL` | `https://<client-domain>` |
+| `CLIENT_URL` | `https://<client-domain>` (comma-separated allow-list supported) |
+| `STRIPE_SECRET_KEY` | `sk_test_...` or `sk_live_...` |
+| `AI_API_KEY` | optional (empty = keyword fallback) |
+| `AI_BASE_URL` | optional (default `https://api.openai.com/v1`) |
+| `AI_MODEL` | optional (default `gpt-4o-mini`) |
+
+Do **not** set `UPLOAD_DIR` on Vercel — the server automatically switches to `os.tmpdir()/pixelmart-uploads` because the deployment filesystem is read-only.
+
+Do **not** set `NODE_ENV` in the Vercel project either — Vercel sets it to `production` automatically, and setting it manually can make `npm install` skip devDependencies.
+
+The server is bundled by Vercel from `api/index.ts`, so `vercel.json` sets `buildCommand` to `npm run vercel-build` (a no-op) to skip the local `tsc` build on Vercel. Run `npm run type-check` / `npm run build` locally or in CI instead.
+
+### Client project — Environment Variables
+
+| Variable | Value |
+| --- | --- |
+| `MONGO_URI` | MongoDB Atlas URI including `/pixelmart` (same as server) |
+| `BETTER_AUTH_SECRET` | long random secret |
+| `BETTER_AUTH_URL` | `https://<client-domain>` |
+| `NEXT_PUBLIC_APP_URL` | `https://<client-domain>` |
+| `NEXT_PUBLIC_API_URL` | `https://<server-domain>/api/v1` |
+| `GOOGLE_CLIENT_ID` | Google OAuth client id |
+| `GOOGLE_CLIENT_SECRET` | Google OAuth client secret |
+
+`NEXT_PUBLIC_*` values are embedded at build time — set them before the first deploy; changing them later requires a redeploy.
+
+### External setup checklist
+
+- **MongoDB Atlas → Network Access:** allow `0.0.0.0/0` (Vercel functions have no fixed IP).
+- **Google Cloud Console → OAuth redirect URI:** add `https://<client-domain>/api/auth/callback/google`.
+- **Stripe:** the checkout success/cancel URLs come from `CLIENT_URL` on the server, so the server must know the final client URL.
+- **Serverless limits:** Vercel Functions accept request bodies up to **4.5 MB** and only `/tmp` is writable (ephemeral). Product uploads larger than 4.5 MB will fail and uploaded files do not persist across cold starts. For persistent large file storage, connect external storage (Vercel Blob / S3 / GridFS) or host the server on a platform with a persistent disk.
+
 ## Notes
 
 - Server enforces every role/ownership rule; no client-supplied `role` or `userId` is trusted.
 - Product moderation: seller-created or seller-edited products always reset to `Pending` until an admin approves them.
 - Reviews: only verified purchasers who are `Buyer` can review a product (one review per product).
 - Public product APIs never expose `fileKey` or non-approved products.
-- Before production deployment, tighten CORS in `server/src/app.ts` to the `allowedOrigins` allow-list and set `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_APP_URL`, `BETTER_AUTH_URL`, and `CLIENT_URL` to the deployed URLs.
+- CORS on the server is restricted to the `CLIENT_URL` allow-list (comma-separated origins supported) plus localhost for development.

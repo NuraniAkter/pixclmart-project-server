@@ -5,3 +5,5 @@ storage/
 .env.*
 !.env.example
 npm-debug.log*
+
+.vercel

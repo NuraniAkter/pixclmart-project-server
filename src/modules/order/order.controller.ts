@@ -4,10 +4,10 @@ import {
   ordersCollection,
   productsCollection,
 } from "../../config/db";
-import env from "../../config/env";
 import AppError from "../../errors/AppError";
 import catchAsync from "../../utils/catchAsync";
 import sendResponse from "../../utils/sendResponse";
+import { getProductUploadDir } from "../../utils/storage";
 import { round2, serializeDoc, toObjectId } from "../../utils/serialize";
 
 function formatOrder(order: Record<string, any>) {
@@ -72,7 +72,7 @@ export const downloadProduct = catchAsync(async (req, res) => {
   if (!product) throw new AppError(404, "Product not found");
   const safeKey = path.basename(String(product.fileKey || ""));
   if (!safeKey) throw new AppError(404, "Product file is not available");
-  const uploadRoot = path.resolve(process.cwd(), env.UPLOAD_DIR, "products");
+  const uploadRoot = getProductUploadDir();
   const filePath = path.join(uploadRoot, safeKey);
   if (!fs.existsSync(filePath)) {
     throw new AppError(404, "Product file is missing from storage");

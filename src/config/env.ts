@@ -1,6 +1,19 @@
+import os from "node:os";
+import path from "node:path";
 import dotenv from "dotenv";
 
 dotenv.config();
+
+// On Vercel the project filesystem is read-only; only os.tmpdir() is writable.
+// Allow an explicit absolute UPLOAD_DIR override, otherwise fall back to /tmp.
+function resolveUploadDir(): string {
+  const configured = process.env.UPLOAD_DIR?.trim();
+  if (process.env.VERCEL) {
+    if (configured && path.isAbsolute(configured)) return configured;
+    return path.join(os.tmpdir(), "pixelmart-uploads");
+  }
+  return configured || "storage";
+}
 
 interface EnvConfig {
   PORT: number;
@@ -34,7 +47,7 @@ const env: EnvConfig = {
     process.env.AI_BASE_URL || "https://api.openai.com/v1"
   ).replace(/\/$/, ""),
   AI_MODEL: process.env.AI_MODEL || "gpt-4o-mini",
-  UPLOAD_DIR: process.env.UPLOAD_DIR || "storage",
+  UPLOAD_DIR: resolveUploadDir(),
 };
 
 export default env;

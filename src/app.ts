@@ -9,7 +9,9 @@ const app = express();
 
 const allowedOrigins = Array.from(
   new Set([
-    env.CLIENT_URL,
+    ...env.CLIENT_URL.split(",")
+      .map((origin) => origin.trim().replace(/\/$/, ""))
+      .filter(Boolean),
     "http://localhost:3000",
     "http://127.0.0.1:3000",
   ])
@@ -18,10 +20,11 @@ const allowedOrigins = Array.from(
 app.use(
   cors({
     origin: (origin, callback) => {
+      // Allow same-origin / server-to-server requests with no Origin header.
       if (!origin || allowedOrigins.includes(origin)) {
         return callback(null, true);
       }
-      return callback(null, true);
+      return callback(null, false);
     },
     credentials: true,
   })

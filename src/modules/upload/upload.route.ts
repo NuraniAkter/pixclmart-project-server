@@ -1,16 +1,14 @@
 import { Router } from "express";
 import multer from "multer";
-import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import env from "../../config/env";
 import { ALLOWED_UPLOAD_EXTENSIONS } from "../../constants/categories";
 import AppError from "../../errors/AppError";
 import { verifySeller } from "../../middlewares/auth";
 import sendResponse from "../../utils/sendResponse";
+import { getProductUploadDir } from "../../utils/storage";
 
-const uploadRoot = path.resolve(process.cwd(), env.UPLOAD_DIR, "products");
-fs.mkdirSync(uploadRoot, { recursive: true });
+const uploadRoot = getProductUploadDir();
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, uploadRoot),
